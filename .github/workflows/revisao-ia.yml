@@ -28,11 +28,11 @@ concurrency:
 
 jobs:
   revisar:
-    # Só PRs internos, da conta-bot ou do dono; em "labeled", só quando o rótulo é de risco.
+    # Só PRs internos, da conta-bot, do dono ou do Dependabot; em "labeled", só quando o rótulo é de risco.
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON(format('["{0}","{1}"]', vars.PORTEIRO_BOT, vars.PORTEIRO_DONO)), github.event.pull_request.user.login) &&
+      contains(fromJSON(format('["{0}","{1}","dependabot[bot]"]', vars.PORTEIRO_BOT, vars.PORTEIRO_DONO)), github.event.pull_request.user.login) &&
       (github.event.action != 'labeled' || startsWith(github.event.label.name, 'risco:'))
     runs-on: ubuntu-latest
     timeout-minutes: 20

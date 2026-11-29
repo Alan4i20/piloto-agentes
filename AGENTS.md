@@ -51,6 +51,7 @@ Quando um agente precisa do outro, ele comenta na issue com este bloco e troca o
 | Vermelho | Arquivos sensíveis em qualquer pasta (`.github/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.mcp.json`, `.env*`, deploy, infraestrutura, migrações, pagamento, autenticação), PR que remove mais teste do que adiciona, publicação em produção, dados reais, apagar dados | **Só com aprovação do Alan no PR** |
 
 A cor é calculada pelo porteiro (`.github/scripts/porteiro.mjs`). O rótulo `risco:` do autor só pode subir a cor, nunca baixar.
+PRs de atualização do Dependabot são sempre vermelhos: passam pelas revisões e entram só com a aprovação do Alan.
 
 - Nenhum agente roda `gh pr merge` nem `git push` na `main`. Quem mergeia é o porteiro.
 - `git push --force` é proibido.

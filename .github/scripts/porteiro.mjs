@@ -12,6 +12,8 @@ const lista = (s) => (s || '').split(',').map((x) => x.trim()).filter(Boolean);
 export const CONFIG = {
   bot: process.env.PORTEIRO_BOT || null, // conta dos agentes (variável do repositório)
   alan: process.env.PORTEIRO_DONO || 'Alan4i20',
+  // PRs de atualização do Dependabot são aceitos, mas sempre vermelhos (risco de dependência adulterada).
+  dependabot: 'dependabot[bot]',
   // A revisão IA é registrada pelo próprio workflow (status "revisao-ia"), nunca por texto do modelo.
   origemConfiavel: 'github-actions[bot]',
   limites: { verde: 400, amarelo: 800 }, // linhas alteradas (adições + remoções)
@@ -62,7 +64,7 @@ export const casa = (arquivo, padroes) => padroes.some((p) => globParaRegex(p).t
 export const ehSensivel = (arquivo, cfg = CONFIG) => casa(arquivo, cfg.sensiveis);
 
 // arquivos: [{ nome, adicionadas, removidas }]
-export function corDoPR({ rotulos, arquivos }, cfg = CONFIG) {
+export function corDoPR({ rotulos, arquivos, autor }, cfg = CONFIG) {
   const nomes = arquivos.map((a) => a.nome);
   const linhas = arquivos.reduce((s, a) => s + a.adicionadas + a.removidas, 0);
   const doRotulo = rotulos.map((r) => r.replace('risco:', '')).find((r) => ORDEM.includes(r));
@@ -78,6 +80,8 @@ export function corDoPR({ rotulos, arquivos }, cfg = CONFIG) {
 
   const sens = nomes.filter((n) => casa(n, cfg.sensiveis));
   if (sens.length) { cor = 'vermelho'; motivos.push(`arquivos sensíveis: ${sens.slice(0, 5).join(', ')}`); }
+
+  if (autor && autor === cfg.dependabot) { cor = 'vermelho'; motivos.push('atualização do Dependabot: sempre com aprovação do Alan'); }
 
   const testes = arquivos.filter((a) => cfg.ehTeste.test(a.nome));
   const tAdd = testes.reduce((s, a) => s + a.adicionadas, 0);
@@ -108,11 +112,11 @@ export function lerRevisao(status, cfg = CONFIG) {
 // resultado: 'merge' | 'aguardando' | 'devolver' | 'espera-alan' | 'bloqueado'
 export function decidir({ autor, deFork, rotulos, arquivos, revisao, revisaoSeguranca, rodadas, aprovacaoAlan, checks }, cfg = CONFIG) {
   if (deFork) return { resultado: 'bloqueado', cor: 'vermelho', motivos: ['PR de fork'], fork: true };
-  const permitidos = [cfg.bot, cfg.alan].filter(Boolean);
+  const permitidos = [cfg.bot, cfg.alan, cfg.dependabot].filter(Boolean);
   if (!permitidos.includes(autor)) {
     return { resultado: 'bloqueado', cor: 'vermelho', motivos: [`autor ${autor} não é a conta-bot nem o dono`] };
   }
-  const { cor, motivos, soDocs } = corDoPR({ rotulos, arquivos }, cfg);
+  const { cor, motivos, soDocs } = corDoPR({ rotulos, arquivos, autor }, cfg);
   const com = (resultado, motivo) => ({ resultado, cor, motivos: [...motivos, motivo] });
 
   // Testes: pelo menos um sucesso explícito e nenhuma falha.

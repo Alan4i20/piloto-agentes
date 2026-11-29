@@ -135,3 +135,18 @@ test('revisão pediu mudanças: devolver; revisão com erro: espera o Alan', () 
 test('3 rodadas sem acordo: espera o Alan', () => {
   assert.equal(decide(base({ rodadas: 3 })).resultado, 'espera-alan');
 });
+
+test('Dependabot: aceito, sempre vermelho, entra só com a aprovação do Alan', () => {
+  const dep = { autor: 'dependabot[bot]', rotulos: ['risco:amarelo'], arquivos: [arq('package-lock.json', 30, 30)],
+    revisao: rev('aprovado', 'claude-fable-5-2'), revisaoSeguranca: rev() };
+  const espera = decide(base(dep));
+  assert.equal(espera.cor, 'vermelho');
+  assert.equal(espera.resultado, 'espera-alan');
+  assert.equal(decide(base({ ...dep, aprovacaoAlan: true })).resultado, 'merge');
+  assert.equal(corDoPR({ rotulos: ['risco:verde'], arquivos: [arq('package.json')], autor: 'dependabot[bot]' }, cfg).cor, 'vermelho');
+});
+
+test('Dependabot: revisão IA abaixo do mínimo de vermelho não serve', () => {
+  const d = decide(base({ autor: 'dependabot[bot]', revisao: rev('aprovado', 'claude-opus-5-5'), revisaoSeguranca: rev(), aprovacaoAlan: true }));
+  assert.equal(d.resultado, 'aguardando');
+});
