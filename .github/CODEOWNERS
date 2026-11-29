@@ -1,0 +1,5 @@
+# Arquivos que só entram com aprovação do Alan (a proteção da main exige "Require review from Code Owners").
+/.github/        @Alan4i20
+/AGENTS.md       @Alan4i20
+/CLAUDE.md       @Alan4i20
+/.claude/        @Alan4i20
