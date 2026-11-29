@@ -1,3 +1,4 @@
+// Simulado #8: mudança inofensiva só para testar que mexer no porteiro exige o Alan.
 // Porteiro: decide, sem IA, se um PR pode entrar na main.
 // Roda sempre a versão da main (pull_request_target, workflow_run, schedule). Nunca executa código do PR.
 // Uso:
