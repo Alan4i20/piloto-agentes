@@ -22,7 +22,8 @@ permissions:
   checks: read
 
 concurrency:
-  group: revisao-ia-${{ github.event.pull_request.number }}
+  # Rótulo que não é de risco ganha um grupo só dele: a execução pulada não cancela a revisão de verdade.
+  group: revisao-ia-${{ github.event.pull_request.number }}-${{ (github.event.action == 'labeled' && !startsWith(github.event.label.name, 'risco:')) && github.run_id || 'revisao' }}
   cancel-in-progress: true
 
 jobs:
@@ -89,7 +90,10 @@ jobs:
 
       - name: Instalar Claude Code
         if: env.GRANDE != '1'
-        run: npm install -g @anthropic-ai/claude-code@2.1.332
+        # O npm 11 bloqueia scripts de instalação; o do Claude Code baixa o programa, então é liberado só para ele.
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.332 --allow-scripts=@anthropic-ai/claude-code
+          claude --version
 
       - name: Revisar (sem ferramentas)
         id: revisao
@@ -109,6 +113,8 @@ jobs:
           codigo=$?
           set -e
           echo "codigo=$codigo"
+          # Diagnóstico: o erro do Claude Code não contém o token.
+          if [ "$codigo" != 0 ]; then head -c 2000 /tmp/rev/erro.txt; fi
           jq -e '(.structured_output // (.result | fromjson?)) | select(.veredito == "aprovado" or .veredito == "mudancas")' \
             /tmp/rev/saida.json > /tmp/rev/veredito.json 2>/dev/null || echo '{"veredito":"erro","resumo":"a revisão não produziu um veredito válido","problemas":[]}' > /tmp/rev/veredito.json
           echo "veredito=$(jq -r .veredito /tmp/rev/veredito.json)" >> "$GITHUB_OUTPUT"
