@@ -148,6 +148,11 @@ export function decidir({ autor, deFork, rotulos, arquivos, revisao, revisaoSegu
   return { resultado: 'merge', cor, motivos };
 }
 
+// Issues citadas com "Closes/Fixes/Resolves #N" (ou "Fecha/Resolve #N") na descrição do PR.
+export function issuesLigadas(texto) {
+  return [...new Set([...(texto || '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|fecha)\s+#(\d+)/gi)].map((m) => Number(m[1])))];
+}
+
 // ---------- E/S com a API do GitHub (só roda no Actions) ----------
 async function gh(caminho, opcoes = {}) {
   const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/${caminho}`, {
@@ -217,6 +222,15 @@ async function avaliar(numero) {
     // sha = trava: se alguém empurrar um commit novo depois da avaliação, o GitHub recusa o merge.
     await gh(`pulls/${numero}/merge`, { method: 'PUT', body: JSON.stringify({ sha: pr.head.sha, merge_method: 'squash' }) });
     console.log(`#${numero} mergeado`);
+    // O GitHub não fecha a issue do "Closes #N" quando o merge é feito pelo token do Actions; o porteiro fecha.
+    for (const n of issuesLigadas(pr.body)) {
+      try {
+        await gh(`issues/${n}/comments`, { method: 'POST', body: JSON.stringify({ body: `Entregue no PR #${numero}, mergeado pelo porteiro.` }) });
+        await gh(`issues/${n}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason: 'completed' }) });
+        await gh(`issues/${n}/labels/${encodeURIComponent('status:em-andamento')}`, { method: 'DELETE' }).catch(() => {});
+        console.log(`#${numero} fechou a issue #${n}`);
+      } catch (e) { console.error(`#${numero}: não consegui fechar a issue #${n}: ${e.message}`); }
+    }
   }
   return d;
 }

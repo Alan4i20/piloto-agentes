@@ -1,7 +1,7 @@
 // Rode com: node --test ".github/scripts/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decidir, corDoPR, ehSensivel, lerRevisao, CONFIG } from './porteiro.mjs';
+import { decidir, corDoPR, ehSensivel, lerRevisao, issuesLigadas, CONFIG } from './porteiro.mjs';
 
 const cfg = { ...CONFIG, bot: 'empresa-bot' };
 const arq = (nome, adicionadas = 10, removidas = 0) => ({ nome, adicionadas, removidas });
@@ -149,4 +149,9 @@ test('Dependabot: aceito, sempre vermelho, entra só com a aprovação do Alan',
 test('Dependabot: revisão IA abaixo do mínimo de vermelho não serve', () => {
   const d = decide(base({ autor: 'dependabot[bot]', revisao: rev('aprovado', 'claude-opus-5-5'), revisaoSeguranca: rev(), aprovacaoAlan: true }));
   assert.equal(d.resultado, 'aguardando');
+});
+
+test('issues ligadas ao PR: Closes, Fixes, Resolves e Fecha, sem repetir', () => {
+  assert.deepEqual(issuesLigadas('Closes #21\nfixes #3 e Resolve #21. Fecha #7. Refs #9'), [21, 3, 7]);
+  assert.deepEqual(issuesLigadas(null), []);
 });
