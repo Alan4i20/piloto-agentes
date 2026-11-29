@@ -1,108 +1,137 @@
-// Rode com: node --test .github/scripts/
+// Rode com: node --test ".github/scripts/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decidir, corDoPR, ehSensivel, CONFIG } from './porteiro.mjs';
+import { decidir, corDoPR, ehSensivel, lerRevisao, CONFIG } from './porteiro.mjs';
 
-const SHA = 'abc123';
+const cfg = { ...CONFIG, bot: 'empresa-bot' };
+const arq = (nome, adicionadas = 10, removidas = 0) => ({ nome, adicionadas, removidas });
 const ok = [{ name: 'testes', status: 'completed', conclusion: 'success' }];
-const aprovIA = (modelo = 'claude-opus-5-5', sha = SHA) => ({ user: 'claude[bot]', state: 'APPROVED', commit_id: sha, body: `ok\n\nmodelo: ${modelo}` });
+const rev = (veredito = 'aprovado', modelo = 'claude-opus-5-5', extra = {}) => ({
+  state: veredito === 'aprovado' ? 'success' : 'failure',
+  description: `${veredito} · modelo=${modelo}`,
+  creator: 'github-actions[bot]',
+  ...extra,
+});
 const base = (extra = {}) => ({
-  autor: CONFIG.bot, rotulos: ['risco:verde'], linhas: 120, arquivos: ['src/app.js'],
-  headSha: SHA, reviews: [aprovIA()], checks: ok, ...extra,
+  autor: 'empresa-bot', deFork: false, rotulos: ['risco:verde'], arquivos: [arq('src/app.js', 100, 20)],
+  revisao: rev(), rodadas: 0, aprovacaoAlan: false, checks: ok, ...extra,
+});
+const decide = (x) => decidir(x, cfg);
+const cor = (arquivos, rotulos = ['risco:verde']) => corDoPR({ rotulos, arquivos }, cfg).cor;
+
+test('verde com testes e revisão aprovada: merge', () => {
+  assert.equal(decide(base()).resultado, 'merge');
 });
 
-test('verde com testes e revisão IA aprovada: merge', () => {
-  assert.equal(decidir(base()).resultado, 'merge');
+test('autor desconhecido e fork: bloqueado', () => {
+  assert.equal(decide(base({ autor: 'estranho' })).resultado, 'bloqueado');
+  const f = decide(base({ deFork: true }));
+  assert.equal(f.resultado, 'bloqueado');
+  assert.equal(f.fork, true);
 });
 
-test('autor desconhecido: bloqueado', () => {
-  assert.equal(decidir(base({ autor: 'estranho' })).resultado, 'bloqueado');
+test('sem conta-bot configurada, só o dono é aceito', () => {
+  assert.equal(decidir(base(), { ...CONFIG, bot: null }).resultado, 'bloqueado');
+  assert.equal(decidir(base({ autor: 'Alan4i20' }), { ...CONFIG, bot: null }).resultado, 'merge');
 });
 
 test('sem rótulo de risco vira vermelho e espera o Alan', () => {
-  const d = decidir(base({ rotulos: [], reviews: [aprovIA('claude-fable-5-2')] }));
+  const d = decide(base({ rotulos: [], revisao: rev('aprovado', 'claude-fable-5-2'), revisaoSeguranca: rev() }));
   assert.equal(d.cor, 'vermelho');
   assert.equal(d.resultado, 'espera-alan');
 });
 
-test('verde acima de 400 linhas vira amarelo e ainda faz merge', () => {
-  const d = decidir(base({ linhas: 500 }));
-  assert.equal(d.cor, 'amarelo');
-  assert.equal(d.resultado, 'merge');
+test('tamanho sobe a cor', () => {
+  assert.equal(cor([arq('src/a.js', 450)]), 'amarelo');
+  assert.equal(cor([arq('src/a.js', 900)]), 'vermelho');
 });
 
-test('acima de 800 linhas vira vermelho', () => {
-  assert.equal(corDoPR({ rotulos: ['risco:verde'], linhas: 900, arquivos: [] }).cor, 'vermelho');
+test('rótulo não consegue baixar a cor', () => {
+  assert.equal(cor([arq('.github/workflows/ci.yml')], ['risco:verde']), 'vermelho');
+  assert.equal(cor([arq('src/a.js')], ['risco:vermelho']), 'vermelho');
 });
 
-test('arquivo sensível vira vermelho mesmo com rótulo verde', () => {
-  for (const a of ['.github/workflows/ci.yml', 'AGENTS.md', 'db/migrations/001.sql', 'web/.env.local', '.github/scripts/porteiro.mjs']) {
-    assert.equal(corDoPR({ rotulos: ['risco:verde'], linhas: 5, arquivos: [a] }).cor, 'vermelho', a);
+test('arquivos sensíveis em qualquer pasta viram vermelho', () => {
+  for (const a of [
+    '.github/workflows/ci.yml', '.github/scripts/porteiro.mjs', 'AGENTS.md', 'pacotes/web/CLAUDE.md',
+    'app/.claude/settings.json', '.mcp.json', 'db/migrations/001.sql', 'web/.env.local',
+    'src/auth/login.js', 'src/pagamentos/pix.js', 'servicos/infra/rede.tf', 'Dockerfile', 'wrangler.toml',
+  ]) assert.equal(cor([arq(a)]), 'vermelho', a);
+});
+
+test('dependências e build viram pelo menos amarelo', () => {
+  for (const a of ['package.json', 'web/package-lock.json', 'requirements.txt', 'scripts/build.sh']) {
+    assert.equal(cor([arq(a)]), 'amarelo', a);
   }
 });
 
-test('arquivo comum não é sensível', () => {
-  assert.equal(ehSensivel('src/components/Header.jsx', CONFIG.sensiveis), false);
-  assert.equal(ehSensivel('docs/AGENTS-notas.md', CONFIG.sensiveis), false);
+test('arquivos comuns não são sensíveis', () => {
+  for (const a of ['src/components/Header.jsx', 'docs/AGENTS-notas.md', 'src/autor.js', 'meuAGENTS.md']) {
+    assert.equal(ehSensivel(a, cfg), false, a);
+  }
 });
 
-test('vermelho com aprovação do Alan no último commit e revisão Fable: merge', () => {
-  const d = decidir(base({
-    rotulos: ['risco:vermelho'],
-    reviews: [aprovIA('claude-fable-5-2'), { user: 'Alan4i20', state: 'APPROVED', commit_id: SHA, body: '' }],
-  }));
+test('PR que remove mais teste do que adiciona vira vermelho', () => {
+  assert.equal(cor([arq('src/a.js', 5), arq('test/a.test.js', 1, 30)]), 'vermelho');
+  assert.equal(cor([arq('src/a.js', 5), arq('test/a.test.js', 30, 1)]), 'verde');
+});
+
+test('revisão só vale se o status veio do próprio workflow', () => {
+  assert.equal(lerRevisao(rev('aprovado', 'claude-opus-5-5', { creator: 'empresa-bot' }), cfg).ok, false);
+  assert.equal(decide(base({ revisao: rev('aprovado', 'claude-opus-5-5', { creator: 'empresa-bot' }) })).resultado, 'aguardando');
+});
+
+test('revisão em formato inesperado não vale', () => {
+  assert.equal(decide(base({ revisao: { state: 'success', description: 'ok', creator: 'github-actions[bot]' } })).resultado, 'aguardando');
+});
+
+test('modelo mínimo por cor', () => {
+  assert.equal(decide(base({ revisao: rev('aprovado', 'claude-sonnet-5-5') })).resultado, 'aguardando');
+  const docs = base({ arquivos: [arq('docs/guia.md')], revisao: rev('aprovado', 'claude-sonnet-5-5') });
+  assert.equal(decide(docs).resultado, 'merge');
+  const verm = base({ rotulos: ['risco:vermelho'], revisao: rev('aprovado', 'claude-opus-5-5'), revisaoSeguranca: rev(), aprovacaoAlan: true });
+  assert.equal(decide(verm).resultado, 'aguardando');
+});
+
+test('vermelho com revisão Fable, revisão de segurança e aprovação do Alan: merge', () => {
+  const d = decide(base({ rotulos: ['risco:vermelho'], revisao: rev('aprovado', 'claude-fable-5-2'), revisaoSeguranca: rev(), aprovacaoAlan: true }));
   assert.equal(d.resultado, 'merge');
 });
 
-test('aprovação do Alan em commit antigo não vale', () => {
-  const d = decidir(base({
-    rotulos: ['risco:vermelho'],
-    reviews: [{ user: 'Alan4i20', state: 'APPROVED', commit_id: 'velho', body: '' }, aprovIA('claude-fable-5-2')],
-  }));
+test('vermelho sem revisão de segurança aguarda; segurança pedindo mudanças devolve', () => {
+  const v = { rotulos: ['risco:vermelho'], revisao: rev('aprovado', 'claude-fable-5-2'), aprovacaoAlan: true };
+  assert.equal(decide(base(v)).resultado, 'aguardando');
+  assert.equal(decide(base({ ...v, revisaoSeguranca: rev('mudancas') })).resultado, 'devolver');
+  assert.equal(decide(base({ ...v, revisaoSeguranca: rev('aprovado', 'claude-opus-5-5', { creator: 'empresa-bot' }) })).resultado, 'aguardando');
+});
+
+test('verificações obrigatórias do projeto precisam passar', () => {
+  const c2 = { ...cfg, checksObrigatorios: ['testes', 'cobertura', 'segredos'] };
+  assert.equal(decidir(base(), c2).resultado, 'aguardando');
+  const todos = ['testes', 'cobertura', 'segredos'].map((name) => ({ name, status: 'completed', conclusion: 'success' }));
+  assert.equal(decidir(base({ checks: todos }), c2).resultado, 'merge');
+  const falha = [...todos.slice(0, 2), { name: 'segredos', status: 'completed', conclusion: 'failure' }];
+  assert.equal(decidir(base({ checks: falha }), c2).resultado, 'devolver');
+});
+
+test('vermelho sem aprovação do Alan: espera o Alan', () => {
+  const d = decide(base({ rotulos: ['risco:vermelho'], revisao: rev('aprovado', 'claude-fable-5-2'), revisaoSeguranca: rev() }));
   assert.equal(d.resultado, 'espera-alan');
 });
 
-test('vermelho revisado só por Opus: aguarda revisão mais forte', () => {
-  const d = decidir(base({ rotulos: ['risco:vermelho'], reviews: [aprovIA('claude-opus-5-5')] }));
-  assert.equal(d.resultado, 'aguardando');
+test('testes: falha devolve; rodando, ausentes ou só pulados aguardam', () => {
+  assert.equal(decide(base({ checks: [{ name: 'testes', status: 'completed', conclusion: 'failure' }] })).resultado, 'devolver');
+  assert.equal(decide(base({ checks: [{ name: 'testes', status: 'in_progress', conclusion: null }] })).resultado, 'aguardando');
+  assert.equal(decide(base({ checks: [] })).resultado, 'aguardando');
+  assert.equal(decide(base({ checks: [{ name: 'testes', status: 'completed', conclusion: 'skipped' }] })).resultado, 'aguardando');
+  assert.equal(decide(base({ checks: [{ name: 'porteiro', status: 'completed', conclusion: 'success' }] })).resultado, 'aguardando');
 });
 
-test('revisão IA feita por Sonnet não basta nem para verde', () => {
-  assert.equal(decidir(base({ reviews: [aprovIA('claude-sonnet-5-5')] })).resultado, 'aguardando');
-});
-
-test('revisão IA sem modelo informado não vale', () => {
-  const r = { user: 'claude[bot]', state: 'APPROVED', commit_id: SHA, body: 'ok' };
-  assert.equal(decidir(base({ reviews: [r] })).resultado, 'aguardando');
-});
-
-test('aprovação de IA feita por outra conta não vale', () => {
-  const falsa = { ...aprovIA(), user: CONFIG.bot };
-  assert.equal(decidir(base({ reviews: [falsa] })).resultado, 'aguardando');
-});
-
-test('revisão IA de commit antigo não vale', () => {
-  assert.equal(decidir(base({ reviews: [aprovIA('claude-opus-5-5', 'velho')] })).resultado, 'aguardando');
-});
-
-test('teste falhou: devolver', () => {
-  const d = decidir(base({ checks: [{ name: 'testes', status: 'completed', conclusion: 'failure' }] }));
-  assert.equal(d.resultado, 'devolver');
-});
-
-test('testes rodando ou ausentes: aguardando', () => {
-  assert.equal(decidir(base({ checks: [{ name: 'testes', status: 'in_progress', conclusion: null }] })).resultado, 'aguardando');
-  assert.equal(decidir(base({ checks: [] })).resultado, 'aguardando');
-  assert.equal(decidir(base({ checks: [{ name: 'porteiro', status: 'completed', conclusion: 'success' }] })).resultado, 'aguardando');
-});
-
-test('IA pediu mudanças no último commit: devolver', () => {
-  const r = { user: 'claude[bot]', state: 'CHANGES_REQUESTED', commit_id: SHA, body: 'x\nmodelo: claude-opus-5-5' };
-  assert.equal(decidir(base({ reviews: [r] })).resultado, 'devolver');
+test('revisão pediu mudanças: devolver; revisão com erro: espera o Alan', () => {
+  assert.equal(decide(base({ revisao: rev('mudancas') })).resultado, 'devolver');
+  assert.equal(decide(base({ revisao: rev('erro') })).resultado, 'espera-alan');
 });
 
 test('3 rodadas sem acordo: espera o Alan', () => {
-  const pedido = (sha) => ({ user: 'claude[bot]', state: 'CHANGES_REQUESTED', commit_id: sha, body: 'modelo: claude-opus-5-5' });
-  const d = decidir(base({ reviews: [pedido('a'), pedido('b'), pedido('c'), aprovIA()] }));
-  assert.equal(d.resultado, 'espera-alan');
+  assert.equal(decide(base({ rodadas: 3 })).resultado, 'espera-alan');
 });
