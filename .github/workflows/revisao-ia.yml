@@ -105,6 +105,8 @@ jobs:
         run: |
           case "$COR" in vermelho) TETO=4 ;; *) TETO=1.5 ;; esac
           SCHEMA='{"type":"object","additionalProperties":false,"required":["veredito","resumo","problemas"],"properties":{"veredito":{"type":"string","enum":["aprovado","mudancas"]},"resumo":{"type":"string"},"problemas":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["arquivo","descricao"],"properties":{"arquivo":{"type":"string"},"linha":{"type":"integer"},"descricao":{"type":"string"}}}}}}'
+          # O PowerShell acrescenta quebra de linha ao passar o token por "|"; sem isso o Claude rejeita o login.
+          export CLAUDE_CODE_OAUTH_TOKEN="$(printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d "[:space:]")"
           set +e
           (cd "$(mktemp -d)" && claude -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence \
             --model "$MODELO" --max-budget-usd "$TETO" \
@@ -166,6 +168,8 @@ jobs:
             sed -n '/^<<<PR$/,/^PR>>>$/p' /tmp/rev/prompt.txt
           } > /tmp/rev/prompt-seg.txt
           SCHEMA='{"type":"object","additionalProperties":false,"required":["veredito","resumo","problemas"],"properties":{"veredito":{"type":"string","enum":["aprovado","mudancas"]},"resumo":{"type":"string"},"problemas":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["arquivo","descricao"],"properties":{"arquivo":{"type":"string"},"linha":{"type":"integer"},"descricao":{"type":"string"}}}}}}'
+          # O PowerShell acrescenta quebra de linha ao passar o token por "|"; sem isso o Claude rejeita o login.
+          export CLAUDE_CODE_OAUTH_TOKEN="$(printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d "[:space:]")"
           set +e
           (cd "$(mktemp -d)" && claude -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence \
             --model claude-opus-5-5 --max-budget-usd 2 \
