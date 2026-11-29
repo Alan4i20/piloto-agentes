@@ -2,5 +2,5 @@
   "name": "piloto-agentes",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/ .github/scripts/" }
+  "scripts": { "test": "node --test \"test/**/*.test.js\" \".github/scripts/*.test.mjs\"" }
 }
