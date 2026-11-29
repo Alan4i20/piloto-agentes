@@ -18,7 +18,12 @@ concurrency:
 
 jobs:
   revisar:
-    if: github.event.pull_request.draft == false
+    # Só PRs abertos dentro do próprio repositório (nunca de forks), pela conta-bot ou pelo dono.
+    # Sem isso, num repositório público qualquer pessoa gastaria a chave da Anthropic abrindo um PR.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON(format('["{0}","{1}"]', vars.PORTEIRO_BOT, vars.PORTEIRO_DONO)), github.event.pull_request.user.login)
     runs-on: ubuntu-latest
     env:
       PR: ${{ github.event.pull_request.number }}
