@@ -105,6 +105,8 @@ jobs:
         run: |
           case "$COR" in vermelho) TETO=4 ;; *) TETO=1.5 ;; esac
           SCHEMA='{"type":"object","additionalProperties":false,"required":["veredito","resumo","problemas"],"properties":{"veredito":{"type":"string","enum":["aprovado","mudancas"]},"resumo":{"type":"string"},"problemas":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["arquivo","descricao"],"properties":{"arquivo":{"type":"string"},"linha":{"type":"integer"},"descricao":{"type":"string"}}}}}}'
+          # O PowerShell acrescenta quebra de linha ao passar o token por "|"; sem isso o Claude rejeita o login.
+          export CLAUDE_CODE_OAUTH_TOKEN="$(printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d "[:space:]")"
           set +e
           (cd "$(mktemp -d)" && claude -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence \
             --model "$MODELO" --max-budget-usd "$TETO" \
@@ -114,7 +116,12 @@ jobs:
           set -e
           echo "codigo=$codigo"
           # Diagnóstico: o erro do Claude Code não contém o token.
-          if [ "$codigo" != 0 ]; then head -c 2000 /tmp/rev/erro.txt; fi
+          if [ "$codigo" != 0 ]; then
+            head -c 2000 /tmp/rev/erro.txt
+            jq -c '{is_error, subtype, result: ((.result // "") | tostring | .[0:300])}' /tmp/rev/saida.json 2>/dev/null || head -c 500 /tmp/rev/saida.json
+            # Só o tamanho do token e se tem espaço ou quebra de linha, nunca o valor.
+            echo "token: ${#CLAUDE_CODE_OAUTH_TOKEN} caracteres; espaço/quebra: $(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | grep -c '[[:space:]]' || true)"
+          fi
           jq -e '(.structured_output // (.result | fromjson?)) | select(.veredito == "aprovado" or .veredito == "mudancas")' \
             /tmp/rev/saida.json > /tmp/rev/veredito.json 2>/dev/null || echo '{"veredito":"erro","resumo":"a revisão não produziu um veredito válido","problemas":[]}' > /tmp/rev/veredito.json
           echo "veredito=$(jq -r .veredito /tmp/rev/veredito.json)" >> "$GITHUB_OUTPUT"
@@ -161,6 +168,8 @@ jobs:
             sed -n '/^<<<PR$/,/^PR>>>$/p' /tmp/rev/prompt.txt
           } > /tmp/rev/prompt-seg.txt
           SCHEMA='{"type":"object","additionalProperties":false,"required":["veredito","resumo","problemas"],"properties":{"veredito":{"type":"string","enum":["aprovado","mudancas"]},"resumo":{"type":"string"},"problemas":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["arquivo","descricao"],"properties":{"arquivo":{"type":"string"},"linha":{"type":"integer"},"descricao":{"type":"string"}}}}}}'
+          # O PowerShell acrescenta quebra de linha ao passar o token por "|"; sem isso o Claude rejeita o login.
+          export CLAUDE_CODE_OAUTH_TOKEN="$(printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d "[:space:]")"
           set +e
           (cd "$(mktemp -d)" && claude -p --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence \
             --model claude-opus-5-5 --max-budget-usd 2 \
