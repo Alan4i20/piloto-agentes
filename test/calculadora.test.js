@@ -9,3 +9,11 @@ test('multiplicar', async () => {
   assert.equal(multiplicar(4, 3), 12);
 });
 test('potencia', () => assert.equal(potencia(2, 3), 8));
+test('media', async () => {
+  const { media } = await import('../src/calculadora.js');
+  assert.equal(media([2, 4, 6]), 4);
+});
+test('media de lista vazia', async () => {
+  const { media } = await import('../src/calculadora.js');
+  assert.throws(() => media([]), { message: 'lista vazia' });
+});
