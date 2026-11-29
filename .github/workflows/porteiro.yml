@@ -1,16 +1,22 @@
 name: porteiro
 
-# Sempre roda a versão da main: pull_request_target, workflow_run e schedule usam o workflow da
-# branch padrão. Não há gatilho pull_request_review (ele rodaria a versão do PR).
-# A aprovação do Alan em PR vermelho é percebida na próxima rodada agendada (até 15 minutos).
+# Sempre roda a versão da main: pull_request_target, workflow_run, schedule, issue_comment,
+# repository_dispatch e workflow_dispatch usam o workflow da branch padrão.
+# Não há gatilho pull_request_review (ele rodaria a versão do PR).
+# A aprovação do Alan em PR vermelho é percebida quando ele comenta "/porteiro" no PR,
+# quando a Secretaria dispara "repository_dispatch" (tipo porteiro), ou na rodada agendada.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
   workflow_run:
     workflows: [CI, seguranca]   # reavalia quando os testes OU as varreduras de segurança terminam
     types: [completed]
+  issue_comment:
+    types: [created]
+  repository_dispatch:
+    types: [porteiro]
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7,22,37,52 * * * *'   # rede de segurança; o agendamento do GitHub atrasa ou pula
   workflow_dispatch:
 
 permissions:
@@ -21,11 +27,17 @@ permissions:
   checks: read
 
 concurrency:
-  group: porteiro-${{ github.event.pull_request.number || 'todos' }}
+  group: porteiro-${{ github.event.pull_request.number || github.event.issue.number || 'todos' }}
   cancel-in-progress: false
 
 jobs:
   avaliar:
+    # Comentário só conta se for "/porteiro", num PR, escrito pelo dono.
+    if: >-
+      github.event_name != 'issue_comment' || (
+        github.event.issue.pull_request &&
+        github.event.comment.user.login == vars.PORTEIRO_DONO &&
+        startsWith(github.event.comment.body, '/porteiro'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -40,9 +52,9 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Um PR
-        if: github.event_name == 'pull_request_target'
-        run: node .github/scripts/porteiro.mjs avaliar "${{ github.event.pull_request.number }}"
+        if: github.event_name == 'pull_request_target' || github.event_name == 'issue_comment'
+        run: node .github/scripts/porteiro.mjs avaliar "${{ github.event.pull_request.number || github.event.issue.number }}"
 
       - name: Todos os PRs abertos
-        if: github.event_name != 'pull_request_target'
+        if: github.event_name != 'pull_request_target' && github.event_name != 'issue_comment'
         run: node .github/scripts/porteiro.mjs avaliar-todos
