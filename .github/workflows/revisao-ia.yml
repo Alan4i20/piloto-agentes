@@ -114,7 +114,12 @@ jobs:
           set -e
           echo "codigo=$codigo"
           # Diagnóstico: o erro do Claude Code não contém o token.
-          if [ "$codigo" != 0 ]; then head -c 2000 /tmp/rev/erro.txt; fi
+          if [ "$codigo" != 0 ]; then
+            head -c 2000 /tmp/rev/erro.txt
+            jq -c '{is_error, subtype, result: ((.result // "") | tostring | .[0:300])}' /tmp/rev/saida.json 2>/dev/null || head -c 500 /tmp/rev/saida.json
+            # Só o tamanho do token e se tem espaço ou quebra de linha, nunca o valor.
+            echo "token: ${#CLAUDE_CODE_OAUTH_TOKEN} caracteres; espaço/quebra: $(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | grep -c '[[:space:]]' || true)"
+          fi
           jq -e '(.structured_output // (.result | fromjson?)) | select(.veredito == "aprovado" or .veredito == "mudancas")' \
             /tmp/rev/saida.json > /tmp/rev/veredito.json 2>/dev/null || echo '{"veredito":"erro","resumo":"a revisão não produziu um veredito válido","problemas":[]}' > /tmp/rev/veredito.json
           echo "veredito=$(jq -r .veredito /tmp/rev/veredito.json)" >> "$GITHUB_OUTPUT"
