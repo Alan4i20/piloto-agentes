@@ -1,54 +1,48 @@
 name: porteiro
 
-# Sempre roda a versão da main: pull_request_target e workflow_run usam o workflow da branch padrão.
-# pull_request_review usaria a versão do PR, mas um PR que mexa em .github/** é vermelho e exige
-# aprovação do Alan pelo CODEOWNERS, então essa porta continua fechada.
+# Sempre roda a versão da main: pull_request_target, workflow_run e schedule usam o workflow da
+# branch padrão. Não há gatilho pull_request_review (ele rodaria a versão do PR).
+# A aprovação do Alan em PR vermelho é percebida na próxima rodada agendada (até 15 minutos).
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
-  pull_request_review:
-    types: [submitted, dismissed]
   workflow_run:
-    workflows: [CI, revisao-ia]
+    workflows: [CI]
     types: [completed]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
+  issues: write
   statuses: write
   checks: read
 
 concurrency:
-  group: porteiro-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
-  cancel-in-progress: true
+  group: porteiro-${{ github.event.pull_request.number || 'todos' }}
+  cancel-in-progress: false
 
 jobs:
   avaliar:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
-      PR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PORTEIRO_BOT: ${{ vars.PORTEIRO_BOT }}
+      PORTEIRO_DONO: ${{ vars.PORTEIRO_DONO }}
+      PORTEIRO_SENSIVEIS_EXTRA: ${{ vars.PORTEIRO_SENSIVEIS_EXTRA }}
     steps:
-      - name: Sem PR associado
-        if: env.PR == ''
-        run: echo "Evento sem PR. Nada a fazer."
-
       - uses: actions/checkout@v4
-        if: env.PR != ''
         with:
-          ref: ${{ github.event.repository.default_branch }}   # nunca o código do PR
+          ref: ${{ github.event.repository.default_branch || github.ref }}   # nunca o código do PR
           sparse-checkout: .github/scripts
 
-      - name: Decidir
-        id: decisao
-        if: env.PR != ''
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PORTEIRO_BOT: ${{ vars.PORTEIRO_BOT }}
-          PORTEIRO_DONO: ${{ vars.PORTEIRO_DONO }}
-        run: node .github/scripts/porteiro.mjs avaliar "$PR"
+      - name: Um PR
+        if: github.event_name == 'pull_request_target'
+        run: node .github/scripts/porteiro.mjs avaliar "${{ github.event.pull_request.number }}"
 
-      - name: Merge
-        if: steps.decisao.outputs.resultado == 'merge'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge "$PR" --squash --delete-branch --repo "$GITHUB_REPOSITORY"
+      - name: Todos os PRs abertos
+        if: github.event_name != 'pull_request_target'
+        run: node .github/scripts/porteiro.mjs avaliar-todos

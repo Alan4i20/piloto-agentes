@@ -1,0 +1,59 @@
+name: seguranca
+
+# Varreduras automáticas, sem IA. Usa "pull_request" (sem segredos), então pode olhar o código do PR.
+# Nomes dos jobs = nomes das verificações que o porteiro pode exigir (variável PORTEIRO_CHECKS).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 9 * * 1'   # toda segunda, 6h no horário de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  segredos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Procurar segredos (gitleaks)
+        env:
+          INTERVALO: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: |
+          OPCOES="--redact --no-banner --exit-code 1"
+          if [ -n "$INTERVALO" ]; then OPCOES="$OPCOES --log-opts=$INTERVALO"; fi
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.18.4 detect --source /repo $OPCOES
+
+  dependencias:
+    # A revisão de dependências do GitHub é grátis em repositório público; em privado exige o pacote pago.
+    if: github.event_name == 'pull_request' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
+  codeql:
+    # CodeQL é grátis em repositório público; em privado exige o pacote pago de segurança do GitHub.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ vars.CODEQL_LINGUAGENS || 'javascript-typescript' }}
+      - uses: github/codeql-action/analyze@v3
