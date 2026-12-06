@@ -45,7 +45,7 @@ jobs:
       PORTEIRO_DONO: ${{ vars.PORTEIRO_DONO }}
       PORTEIRO_SENSIVEIS_EXTRA: ${{ vars.PORTEIRO_SENSIVEIS_EXTRA }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}   # nunca o código do PR
 
